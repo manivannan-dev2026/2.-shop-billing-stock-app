@@ -6,7 +6,6 @@ import os
 
 st.set_page_config(page_title="HelpTech Systems | Smart Billing Pro", page_icon="🏪", layout="wide")
 
-# டேட்டா சேமிக்கும் CSV ஃபைல்
 DATA_FILE = "permanent_sales.csv"
 
 def load_data():
@@ -17,7 +16,7 @@ def load_data():
 def save_data(df):
     df.to_csv(DATA_FILE, index=False)
 
-# --- 1. கடையின் விவரங்களை மாற்றும் பகுதி (Sidebar / Top Settings) ---
+# --- 1. கடையின் விவரங்களை மாற்றும் பகுதி ---
 with st.expander("⚙️ கடையின் பெயர் & முகவரியை மாற்ற (Edit Shop Details)", expanded=True):
     s_col1, s_col2 = st.columns(2)
     with s_col1:
@@ -66,7 +65,6 @@ with c4:
                 "Amount": round(item_qty * item_price, 2)
             })
 
-# கூடையிலுள்ள பொருட்கள் & கணக்கு
 if st.session_state.cart:
     cart_df = pd.DataFrame(st.session_state.cart)
     st.table(cart_df)
@@ -77,7 +75,7 @@ if st.session_state.cart:
     with col_d1:
         cust_name = st.text_input("👤 வாடிக்கையாளர் பெயர்:", value="Customer")
     with col_d2:
-        cust_phone = st.text_input("📱 வாட்ஸ்அப் எண் (91 உடன்):", placeholder="919876543210")
+        cust_phone = st.text_input("📱 வாட்ஸ்அப் எண் (10 இலக்கம்):", placeholder="9876543210")
     with col_d3:
         discount_amt = st.number_input("💸 தள்ளுபடி (Discount ₹):", min_value=0.0, max_value=float(subtotal), value=0.0)
 
@@ -108,8 +106,13 @@ if st.session_state.cart:
             df = pd.concat([df, new_row], ignore_index=True)
             save_data(df)
 
-            # வாட்ஸ்அப் மெசேஜ் உருவாக்கம்
-            lines = [f"🧾 *{shop_name}*", f"📍 {shop_address}", f"📅 {now_full}", f"👤 வாடிக்கையாளர்: {cust_name}", "------------------"]
+            lines = [
+                f"🧾 *{shop_name}*",
+                f"📍 {shop_address}",
+                f"📅 {now_full}",
+                f"👤 வாடிக்கையாளர்: {cust_name}",
+                "------------------"
+            ]
             for r in st.session_state.cart:
                 lines.append(f"• {r['Item']} ({r['Qty']} x ₹{r['Price']}) = ₹{r['Amount']}")
             lines.append("------------------")
@@ -121,8 +124,14 @@ if st.session_state.cart:
             lines.append("நன்றி! மீண்டும் வருக 🙏")
 
             wa_text = urllib.parse.quote("\n".join(lines))
-            clean_phone = "".join(filter(str.isdigit, cust_phone))
-            wa_url = f"https://wa.me{clean_phone}?text={wa_text}" if clean_phone else f"https://wa.me{wa_text}"
+            digits = "".join(filter(str.isdigit, cust_phone))
+            if len(digits) == 10:
+                digits = "91" + digits
+
+            if digits:
+                wa_url = f"https://whatsapp.com{digits}&text={wa_text}"
+            else:
+                wa_url = f"https://whatsapp.com{wa_text}"
 
             st.session_state.last_wa_url = wa_url
             st.session_state.cart = []
