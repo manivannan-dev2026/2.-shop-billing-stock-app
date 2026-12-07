@@ -1,131 +1,150 @@
 import streamlit as st
 import pandas as pd
-import datetime
 import urllib.parse
+from datetime import datetime
 import os
 
-st.set_page_config(page_title="Namma Smart Business Billing", page_icon="🏪")
+st.set_page_config(page_title="HelpTech Systems | Smart Billing Pro", page_icon="🏪", layout="wide")
 
-# 1. நிரந்தர ஃபைல் சேமிப்பு அமைப்பு (Permanent Storage)
-BILLS_FILE = "saved_bills.csv"
-ITEMS_FILE = "saved_items.csv"
+# டேட்டா சேமிக்கும் CSV ஃபைல்
+DATA_FILE = "permanent_sales.csv"
 
-def load_items():
-    if os.path.exists(ITEMS_FILE):
-        return pd.read_csv(ITEMS_FILE)
+def load_data():
+    if os.path.exists(DATA_FILE):
+        return pd.read_csv(DATA_FILE)
+    return pd.DataFrame(columns=["Date", "Shop_Name", "Customer", "Phone", "Items", "Subtotal", "Discount", "GST", "Grand_Total"])
+
+def save_data(df):
+    df.to_csv(DATA_FILE, index=False)
+
+# --- 1. கடையின் விவரங்களை மாற்றும் பகுதி (Sidebar / Top Settings) ---
+with st.expander("⚙️ கடையின் பெயர் & முகவரியை மாற்ற (Edit Shop Details)", expanded=True):
+    s_col1, s_col2 = st.columns(2)
+    with s_col1:
+        shop_name = st.text_input("🏪 கடையின் பெயர் (Shop Name):", value="HelpTech Smart Store")
+    with s_col2:
+        shop_address = st.text_input("📍 முகவரி / போன் (Address / Phone):", value="Chennai | Ph: 9876543210")
+
+st.title(f"🏪 {shop_name}")
+st.caption(f"📍 {shop_address} | Powered by HelpTech Systems")
+
+df = load_data()
+
+# --- 2. இன்றைய மொத்த விற்பனை டேஷ்போர்டு ---
+today_str = datetime.now().strftime("%d-%m-%Y")
+today_sales = df[df["Date"].astype(str).str.startswith(today_str)]["Grand_Total"].sum() if not df.empty else 0.0
+total_bills = len(df)
+
+m1, m2 = st.columns(2)
+m1.metric("💰 இன்றைய விற்பனை (Today's Sales)", f"₹ {today_sales:,.2f}")
+m2.metric("🧾 மொத்த பில்கள் (Total Bills)", f"{total_bills}")
+
+st.divider()
+
+# --- 3. புதிய பில் போடும் பகுதி ---
+st.subheader("➕ புதிய பில் உருவாக்கு (Create New Bill)")
+
+if "cart" not in st.session_state:
+    st.session_state.cart = []
+
+c1, c2, c3, c4 = st.columns([3, 1, 2, 1])
+with c1:
+    item_name = st.text_input("பொருள் பெயர் (Item Name):", placeholder="எ.கா: அரிசி / Rice")
+with c2:
+    item_qty = st.number_input("அளவு (Qty):", min_value=1, value=1, step=1)
+with c3:
+    item_price = st.number_input("விலை (Price ₹):", min_value=0.0, value=0.0, step=5.0)
+with c4:
+    st.write("")
+    st.write("")
+    if st.button("➕ சேர் (Add)", use_container_width=True):
+        if item_name and item_price > 0:
+            st.session_state.cart.append({
+                "Item": item_name,
+                "Qty": item_qty,
+                "Price": item_price,
+                "Amount": round(item_qty * item_price, 2)
+            })
+
+# கூடையிலுள்ள பொருட்கள் & கணக்கு
+if st.session_state.cart:
+    cart_df = pd.DataFrame(st.session_state.cart)
+    st.table(cart_df)
+
+    subtotal = cart_df["Amount"].sum()
+
+    col_d1, col_d2, col_d3 = st.columns(3)
+    with col_d1:
+        cust_name = st.text_input("👤 வாடிக்கையாளர் பெயர்:", value="Customer")
+    with col_d2:
+        cust_phone = st.text_input("📱 வாட்ஸ்அப் எண் (91 உடன்):", placeholder="919876543210")
+    with col_d3:
+        discount_amt = st.number_input("💸 தள்ளுபடி (Discount ₹):", min_value=0.0, max_value=float(subtotal), value=0.0)
+
+    gst_rate = st.selectbox("🧾 GST வரி (Tax %):", [0, 5, 12, 18], index=0)
+    taxable = subtotal - discount_amt
+    gst_amt = round(taxable * (gst_rate / 100), 2)
+    grand_total = round(taxable + gst_amt, 2)
+
+    st.success(f"💵 மொத்தத் தொகை (Grand Total): **₹ {grand_total:,.2f}** (Subtotal: ₹{subtotal} | Discount: -₹{discount_amt} | GST {gst_rate}%: +₹{gst_amt})")
+
+    b1, b2 = st.columns(2)
+    with b1:
+        if st.button("✅ பில் சேமி & வாட்ஸ்அப் தயார் செய்", type="primary", use_container_width=True):
+            now_full = datetime.now().strftime("%d-%m-%Y %I:%M %p")
+            items_summary = ", ".join([f"{r['Item']} x{r['Qty']}" for r in st.session_state.cart])
+
+            new_row = pd.DataFrame([{
+                "Date": now_full,
+                "Shop_Name": shop_name,
+                "Customer": cust_name,
+                "Phone": cust_phone,
+                "Items": items_summary,
+                "Subtotal": subtotal,
+                "Discount": discount_amt,
+                "GST": gst_amt,
+                "Grand_Total": grand_total
+            }])
+            df = pd.concat([df, new_row], ignore_index=True)
+            save_data(df)
+
+            # வாட்ஸ்அப் மெசேஜ் உருவாக்கம்
+            lines = [f"🧾 *{shop_name}*", f"📍 {shop_address}", f"📅 {now_full}", f"👤 வாடிக்கையாளர்: {cust_name}", "------------------"]
+            for r in st.session_state.cart:
+                lines.append(f"• {r['Item']} ({r['Qty']} x ₹{r['Price']}) = ₹{r['Amount']}")
+            lines.append("------------------")
+            if discount_amt > 0:
+                lines.append(f"தள்ளுபடி (Discount): -₹{discount_amt}")
+            if gst_amt > 0:
+                lines.append(f"GST ({gst_rate}%): +₹{gst_amt}")
+            lines.append(f"*மொத்தத் தொகை: ₹{grand_total}*")
+            lines.append("நன்றி! மீண்டும் வருக 🙏")
+
+            wa_text = urllib.parse.quote("\n".join(lines))
+            clean_phone = "".join(filter(str.isdigit, cust_phone))
+            wa_url = f"https://wa.me{clean_phone}?text={wa_text}" if clean_phone else f"https://wa.me{wa_text}"
+
+            st.session_state.last_wa_url = wa_url
+            st.session_state.cart = []
+            st.rerun()
+
+    with b2:
+        if st.button("🗑️ பட்டியலை அழி (Clear Cart)", use_container_width=True):
+            st.session_state.cart = []
+            st.rerun()
+
+if "last_wa_url" in st.session_state:
+    st.link_button("📲 வாட்ஸ்அப்பில் பில் அனுப்பு (Send E-Bill on WhatsApp)", st.session_state.last_wa_url, type="primary", use_container_width=True)
+
+st.divider()
+
+# --- 4. பழைய விற்பனை வரலாறு ---
+with st.expander("📊 விற்பனை வரலாறு & எக்செல் டவுன்லோட் (Sales History)"):
+    if not df.empty:
+        st.dataframe(df.iloc[::-1], use_container_width=True)
+        csv_data = df.to_csv(index=False).encode("utf-8")
+        st.download_button("📥 எக்செல் ரிப்போர்ட் டவுன்லோட் (Download CSV)", data=csv_data, file_name="HelpTech_Sales_Report.csv", mime="text/csv")
     else:
-        default_data = [
-            {"Category": "Grocery / மளிகை", "Item": "பொன்னி அரிசி (1 Kg)", "Price": 65},
-            {"Category": "Grocery / மளிகை", "Item": "துவரம் பருப்பு (1 Kg)", "Price": 140},
-            {"Category": "Textile / துணிக்கடை", "Item": "காட்டன் சட்டை (Shirt)", "Price": 650},
-            {"Category": "Textile / துணிக்கடை", "Item": "பட்டுப் புடவை (Saree)", "Price": 2500},
-            {"Category": "Hotel / ஹோட்டல்", "Item": "மசாலா தோசை (Dosa)", "Price": 70},
-            {"Category": "Hotel / ஹோட்டல்", "Item": "சிக்கன் பிரியாணி (Biryani)", "Price": 180}
-        ]
-        df = pd.DataFrame(default_data)
-        df.to_csv(ITEMS_FILE, index=False)
-        return df
+        st.info("இதுவரை பில்கள் எதுவும் பதியப்படவில்லை.")
 
-def load_bills():
-    if os.path.exists(BILLS_FILE):
-        return pd.read_csv(BILLS_FILE)
-    return pd.DataFrame(columns=["Date", "Shop", "Category", "Customer", "Item", "Qty", "Total"])
-
-items_df = load_items()
-bills_df = load_bills()
-
-# 2. மேல் மூலையில் மொழி மாற்றும் பட்டன் (தமிழ் / English)
-lang = st.radio("🌐 மொழி / Language:", ["தமிழ்", "English"], horizontal=True)
-
-txt = {
-    "தமிழ்": {
-        "title": "🏪 நம்ம Smart Business Billing",
-        "shop": "கடை பெயர்:",
-        "cat": "கடை வகை:",
-        "t1": "🧾 பில் போட", "t2": "➕ பொருள் சேர்க்க", "t3": "📊 நிரந்தர கணக்கு",
-        "cust": "வாடிக்கையாளர் பெயர்:",
-        "phone": "வாட்ஸ்அப் எண் (Optional):",
-        "item": "பொருள் / உணவு / துணி:",
-        "qty": "எண்ணிக்கை / அளவு:",
-        "total": "மொத்தத் தொகை:",
-        "btn": "✅ பில் சேமிக்கவும் (Save Bill)",
-        "wa": "📲 வாட்ஸ்அப்பில் பில் அனுப்பவும்"
-    },
-    "English": {
-        "title": "🏪 Namma Smart Business Billing",
-        "shop": "Shop Name:",
-        "cat": "Business Category:",
-        "t1": "🧾 New Bill", "t2": "➕ Add Item", "t3": "📊 Permanent Report",
-        "cust": "Customer Name:",
-        "phone": "WhatsApp Number (Optional):",
-        "item": "Select Product / Item:",
-        "qty": "Quantity / Weight:",
-        "total": "Total Amount:",
-        "btn": "✅ Save & Generate Bill",
-        "wa": "📲 Send Bill on WhatsApp"
-    }
-}[lang]
-
-st.title(txt["title"])
-
-col1, col2 = st.columns(2)
-with col1:
-    shop_name = st.text_input(txt["shop"], "Sri Murugan Stores")
-with col2:
-    selected_cat = st.selectbox(txt["cat"], items_df["Category"].unique())
-
-tab1, tab2, tab3 = st.tabs([txt["t1"], txt["t2"], txt["t3"]])
-
-# --- டேப் 1: பில் போடுதல் ---
-with tab1:
-    c_name = st.text_input(txt["cust"], "Customer")
-    c_phone = st.text_input(txt["phone"], "")
-    
-    cat_items = items_df[items_df["Category"] == selected_cat]
-    item_names = cat_items["Item"].tolist()
-    chosen_item = st.selectbox(txt["item"], item_names)
-    
-    unit_price = cat_items[cat_items["Item"] == chosen_item]["Price"].values[0]
-    qty = st.number_input(txt["qty"], min_value=0.5, value=1.0, step=0.5)
-    
-    total_amt = round(unit_price * qty, 2)
-    st.markdown(f"### 💰 {txt['total']} **₹{total_amt}**")
-    
-    if st.button(txt["btn"], type="primary", use_container_width=True):
-        now = datetime.datetime.now().strftime("%d-%m-%Y %I:%M %p")
-        new_bill = pd.DataFrame([{
-            "Date": now, "Shop": shop_name, "Category": selected_cat,
-            "Customer": c_name, "Item": chosen_item, "Qty": qty, "Total": total_amt
-        }])
-        updated_bills = pd.concat([bills_df, new_bill], ignore_index=True)
-        updated_bills.to_csv(BILLS_FILE, index=False) # நிரந்தரமாக சேமிக்கிறோம்!
-        
-        st.success(f"🎉 பில் நிரந்தரமாகச் சேமிக்கப்பட்டது! (₹{total_amt})")
-        
-        msg = urllib.parse.quote(f"🧾 *{shop_name}*\nDate: {now}\nCustomer: {c_name}\nItem: {chosen_item} x {qty}\n*Total: ₹{total_amt}*")
-        wa_url = f"https://wa.me{c_phone.strip()}?text={msg}" if c_phone.strip() else f"https://wa.me{msg}"
-        st.markdown(f"**[{txt['wa']}]({wa_url})**")
-
-# --- டேப் 2: நிரந்தரமாகப் புதிய பொருள் சேர்த்தல் ---
-with tab2:
-    with st.form("add_new_item"):
-        new_p = st.text_input("புதிய பொருள் பெயர் / New Item Name:")
-        new_price = st.number_input("விலை / Price (₹):", min_value=1, value=100)
-        if st.form_submit_button("Save Item Permanently"):
-            if new_p:
-                new_row = pd.DataFrame([{"Category": selected_cat, "Item": new_p, "Price": new_price}])
-                updated_items = pd.concat([items_df, new_row], ignore_index=True)
-                updated_items.to_csv(ITEMS_FILE, index=False) # நிரந்தரமாக சேமிக்கிறோம்!
-                st.success(f"✅ **{new_p} (₹{new_price})** நிரந்தரமாகச் சேர்க்கப்பட்டுவிட்டது! பக்கத்தை Refresh செய்து பாருங்கள்.")
-
-# --- டேப் 3: நிரந்தர விற்பனை கணக்கு ---
-with tab3:
-    latest_bills = load_bills()
-    if not latest_bills.empty:
-        st.metric("மொத்த விற்பனை (Total Sales)", f"₹{latest_bills['Total'].sum()}")
-        st.dataframe(latest_bills, use_container_width=True)
-        csv_dl = latest_bills.to_csv(index=False).encode("utf-8-sig")
-        st.download_button("📥 Download Excel Report (CSV)", csv_dl, "Permanent_Sales_Report.csv", "text/csv")
-    else:
-        st.info("இன்னும் பில்கள் சேமிக்கப்படவில்லை.")
-  
+st.caption("© 2026 HelpTech Systems | Smart Business Billing Pro")
